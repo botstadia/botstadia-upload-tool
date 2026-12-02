@@ -888,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "botstadia-upload"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "alloy-sol-types",
  "anyhow",
@@ -905,6 +905,7 @@ dependencies = [
  "hex",
  "hkdf",
  "hpke",
+ "jiff",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2277,6 +2278,7 @@ dependencies = [
  "defmt",
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",

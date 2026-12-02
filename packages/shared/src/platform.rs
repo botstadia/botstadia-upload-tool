@@ -568,6 +568,10 @@ pub struct WalletsMine {
     /// A wallet whose bind is waiting (a first bind's or a rebind's wait).
     #[serde(default)]
     pub waiting: Option<String>,
+    /// When that wait ends, unix ms: a new rebind started before then
+    /// replaces it, and its wait starts again.
+    #[serde(default)]
+    pub waiting_effective_at: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -604,19 +608,91 @@ pub struct RetirementQueued {
     pub arena_id: String,
     pub builder: Option<String>,
     pub builder_email: String,
+    /// Every address the builder's account had before `builder_email`,
+    /// oldest first: the email history the person judges with.
+    #[serde(default)]
+    pub builder_history: Vec<PastAddress>,
     /// When the bot's first request's wait ends: no grant before it.
     pub judge_from: u64,
     /// The newest first.
     pub requests: Vec<RetirementRequested>,
 }
 
+/// Whether an address an asker has had was ever the builder's
+/// (MONEY.md#retiring-a-bot).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuilderAddress {
+    /// Never the builder's.
+    No,
+    /// The builder's now, or before with nothing to say it was a thief's.
+    Yes,
+    /// The builder's only while a take-back or an undo later replaced it, so
+    /// it may have been a thief's: it proves nothing.
+    OnlySilenced,
+}
+
+impl RetirementQueued {
+    /// Whether `email` is, or was, the builder's, and how it ended.
+    pub fn builder_had(&self, email: &str) -> BuilderAddress {
+        let email = email.trim().to_lowercase();
+        if self.builder_email.to_lowercase() == email {
+            return BuilderAddress::Yes;
+        }
+        let periods: Vec<_> = self
+            .builder_history
+            .iter()
+            .filter(|h| h.email.to_lowercase() == email)
+            .collect();
+        if periods.is_empty() {
+            BuilderAddress::No
+        } else if periods.iter().any(|h| h.silenced) {
+            BuilderAddress::OnlySilenced
+        } else {
+            BuilderAddress::Yes
+        }
+    }
+
+    /// When the builder's current address became theirs, as far as the
+    /// history says: `None` when it has been since the account was made.
+    pub fn builder_email_from(&self) -> Option<u64> {
+        self.builder_history.last().map(|h| h.until)
+    }
+}
+
+impl RetirementRequested {
+    /// When the asker's current address became theirs, as far as the
+    /// history says: `None` when it has been since the account was made.
+    pub fn requester_email_from(&self) -> Option<u64> {
+        self.requester_history.last().map(|h| h.until)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetirementRequested {
     pub requester: Option<String>,
     pub requester_email: String,
+    /// Every address the asking account had before `requester_email`,
+    /// oldest first.
+    #[serde(default)]
+    pub requester_history: Vec<PastAddress>,
     /// When the asking account was made.
     pub requester_since: String,
     pub started_at: u64,
+}
+
+/// One address an account had and no longer has, from its email history
+/// (MONEY.md#stolen-sign-ins). Only a confirmed address joins it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PastAddress {
+    pub email: String,
+    /// When it became the account's address (unix ms), or `None` when it
+    /// was the account's from the start.
+    pub from: Option<u64>,
+    /// When it stopped being the account's (unix ms).
+    pub until: u64,
+    /// A take-back or an undo replaced it, in this period or another: it
+    /// stays on the record, but nothing is sent to it again.
+    pub silenced: bool,
 }
 
 /// Who started a retirement, which decides who may stop it
@@ -1436,6 +1512,17 @@ pub fn take_back_message(account: &str, nonce: &str, email: &str) -> String {
     format!(
         "BotStadia: take this account back. Every sign-in and api key ends, and its email becomes {}.\naccount: {account}\nnonce: {nonce}",
         email.trim().to_lowercase()
+    )
+}
+
+/// The same take-back, naming the account wallet rather than the account:
+/// what an owner signs with no sign-in, who knows the wallet's address (on
+/// the saved copy) but not the account's reference.
+pub fn take_back_wallet_message(wallet: &str, nonce: &str, email: &str) -> String {
+    format!(
+        "BotStadia: take this account back. Every sign-in and api key ends, and its email becomes {}.\nwallet: {}\nnonce: {nonce}",
+        email.trim().to_lowercase(),
+        wallet.to_lowercase()
     )
 }
 
